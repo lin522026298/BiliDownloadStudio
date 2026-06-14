@@ -88,7 +88,12 @@ $zip = Join-Path $targetRoot "BiliDownloadStudio.zip"
 if (Test-Path $zip) {
     Remove-Item -LiteralPath $zip -Force
 }
-Compress-Archive -Path (Join-Path $targetRoot "BiliDownloadStudio") -DestinationPath $zip
+$zipStage = Join-Path $env:TEMP ("BiliDownloadStudio-zip-" + [guid]::NewGuid().ToString("N"))
+Copy-Item -Path $target -Destination $zipStage -Recurse
+$zipStageApp = Join-Path $zipStage "BiliDownloadStudio"
+Remove-Item -LiteralPath (Join-Path $zipStageApp "data") -Recurse -Force -ErrorAction SilentlyContinue
+Compress-Archive -Path $zipStageApp -DestinationPath $zip
+Remove-Item -LiteralPath $zipStage -Recurse -Force -ErrorAction SilentlyContinue
 
 Write-Host "Packaged to $target"
 Write-Host "Zip created at $zip"
