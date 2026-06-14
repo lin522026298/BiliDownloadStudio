@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bili Download Studio</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark">B</div>
+        <div>
+          <strong>Bili Download Studio</strong>
+          <span data-i18n="brandTagline">本地视频下载工作台</span>
+        </div>
+      </div>
+      <nav class="nav">
+        <button class="nav-item active" data-view="download" data-i18n="navDownload">下载</button>
+        <button class="nav-item" data-view="tasks" data-i18n="navTasks">任务</button>
+        <button class="nav-item" data-view="settings" data-i18n="navSettings">设置</button>
+        <button class="nav-item" data-view="help" data-i18n="navHelp">帮助</button>
+      </nav>
+      <div class="status-card">
+        <span data-i18n="engine">下载引擎</span>
+        <strong id="engine-status">检查中...</strong>
+        <small id="engine-path"></small>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow" data-i18n="appMode">Local Web App</p>
+          <h1 id="page-title" data-i18n="downloadTitle">下载视频</h1>
+        </div>
+        <div class="top-actions">
+          <select id="language-select" aria-label="Language"></select>
+          <button id="theme-toggle" class="secondary" data-i18n="toggleTheme">夜间模式</button>
+          <button id="open-downloads" class="secondary" data-i18n="openDownloads">打开下载目录</button>
+        </div>
+      </header>
+
+      <section id="error" class="notice error hidden"></section>
+      <section id="success" class="notice success hidden"></section>
+
+      <section id="view-download" class="view active">
+        <div class="workspace-grid">
+          <section class="panel primary-panel">
+            <div class="section-head">
+              <div>
+                <p class="eyebrow" data-i18n="stepOne">Step 1</p>
+                <h2 data-i18n="pasteUrl">粘贴视频链接</h2>
+              </div>
+              <button id="paste-url" class="secondary" data-i18n="paste">粘贴</button>
+            </div>
+            <div class="url-row">
+              <input id="url" data-i18n-placeholder="urlPlaceholder" placeholder="https://www.bilibili.com/video/BV..." autocomplete="off">
+              <button id="parse" data-i18n="parse">解析</button>
+            </div>
+            <div class="credential-row">
+              <label>
+                <span data-i18n="credentialMode">登录凭据</span>
+                <select id="credential-mode"></select>
+              </label>
+              <small data-i18n="credentialsHint">需要会员清晰度、番剧或 1080P 高码率时，可选择 Chrome 登录态或 cookies.txt。</small>
+            </div>
+          </section>
+
+          <section class="panel info-panel">
+            <p class="eyebrow" data-i18n="quickStatus">状态</p>
+            <dl class="metric-list">
+              <div>
+                <dt data-i18n="downloadRoot">下载目录</dt>
+                <dd id="metric-download-root">-</dd>
+              </div>
+              <div>
+                <dt data-i18n="settingsFile">设置文件</dt>
+                <dd id="metric-settings-file">-</dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+
+        <section id="result" class="panel hidden">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow" data-i18n="stepTwo">Step 2</p>
+              <h2 id="video-title">-</h2>
+              <p id="video-meta" class="muted"></p>
+            </div>
+            <button id="download" class="primary" data-i18n="startDownload">开始下载</button>
+          </div>
+
+          <div class="form-grid">
+            <label>
+              <span data-i18n="part">分 P</span>
+              <select id="entries"></select>
+            </label>
+            <label>
+              <span data-i18n="mergeFormat">合并格式</span>
+              <select id="merge-format">
+                <option value="mp4">MP4</option>
+                <option value="mkv">MKV</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="retries">重试次数</span>
+              <input id="retries" type="number" min="0" max="10">
+            </label>
+          </div>
+
+          <label class="full-field">
+            <span data-i18n="filenameTemplate">文件名模板</span>
+            <input id="template">
+          </label>
+          <div class="token-row">
+            <button class="token" data-token="%(uploader)s">%(uploader)s</button>
+            <button class="token" data-token="%(title)s">%(title)s</button>
+            <button class="token" data-token="%(id)s">%(id)s</button>
+            <button class="token" data-token="%(upload_date)s">%(upload_date)s</button>
+            <button class="token" data-token="%(ext)s">%(ext)s</button>
+          </div>
+
+          <div class="format-header">
+            <span data-i18n="quality">清晰度</span>
+            <small data-i18n="qualityHint">能看到的清晰度取决于账号权限和视频本身。</small>
+          </div>
+          <div id="formats" class="formats"></div>
+        </section>
+
+        <section id="active-task" class="panel hidden">
+          <div class="task-head">
+            <div>
+              <p class="eyebrow" data-i18n="activeTask">当前任务</p>
+              <strong id="task-status">-</strong>
+            </div>
+            <span id="task-meta"></span>
+          </div>
+          <div class="bar"><div id="progress"></div></div>
+          <div id="filename" class="filename"></div>
+          <pre id="logs"></pre>
+        </section>
+      </section>
+
+      <section id="view-tasks" class="view">
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow" data-i18n="queue">Queue</p>
+              <h2 data-i18n="recentTasks">最近任务</h2>
+            </div>
+            <button id="refresh-tasks" class="secondary" data-i18n="refresh">刷新</button>
+          </div>
+          <div id="task-list" class="task-list"></div>
+        </section>
+      </section>
+
+      <section id="view-settings" class="view">
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow">WebUI</p>
+              <h2 data-i18n="webUiSection">WebUI 与后台运行</h2>
+            </div>
+          </div>
+          <div class="form-grid settings-grid">
+            <label>
+              <span data-i18n="webUiPort">WebUI 端口</span>
+              <input id="setting-webui-port" type="number" min="1024" max="65535">
+            </label>
+            <label class="check"><input id="setting-enable-webui" type="checkbox"><span data-i18n="enableWebUi">启动应用时自动启用 WebUI</span></label>
+            <label class="check"><input id="setting-open-webui-start" type="checkbox"><span data-i18n="openWebUiOnStart">启动 WebUI 后自动打开浏览器</span></label>
+            <label class="check"><input id="setting-keep-background" type="checkbox"><span data-i18n="keepBackground">关闭窗口时最小化到后台运行</span></label>
+          </div>
+          <p class="muted setting-help" data-i18n="webUiRuntimeHelp">保存后影响下次启动；桌面端的立即按钮只影响当前运行状态。</p>
+        </section>
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow" data-i18n="preferences">Preferences</p>
+              <h2 data-i18n="settingsTitle">应用设置</h2>
+            </div>
+            <button id="save-settings" class="primary" data-i18n="saveSettings">保存设置</button>
+          </div>
+          <div class="form-grid settings-grid">
+            <label>
+              <span data-i18n="language">语言</span>
+              <select id="setting-language"></select>
+            </label>
+            <label>
+              <span data-i18n="theme">主题</span>
+              <select id="setting-theme">
+                <option value="system" data-i18n="themeSystem">跟随系统</option>
+                <option value="light" data-i18n="themeLight">浅色</option>
+                <option value="dark" data-i18n="themeDark">深色</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="downloadRoot">下载目录</span>
+              <input id="setting-download-root">
+            </label>
+            <label>
+              <span data-i18n="defaultQuality">默认清晰度</span>
+              <select id="setting-default-format">
+                <option value="best" data-i18n="bestAvailable">最佳可用</option>
+                <option value="manual" data-i18n="manualSelect">每次手选</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="mergeFormat">合并格式</span>
+              <select id="setting-merge-format">
+                <option value="mp4">MP4</option>
+                <option value="mkv">MKV</option>
+              </select>
+            </label>
+            <label>
+              <span data-i18n="retries">重试次数</span>
+              <input id="setting-retries" type="number" min="0" max="10">
+            </label>
+          </div>
+
+          <label class="full-field">
+            <span data-i18n="defaultTemplate">默认命名模板</span>
+            <input id="setting-template">
+          </label>
+
+          <div class="form-grid settings-grid">
+            <label>
+              <span data-i18n="credentialMode">登录凭据</span>
+              <select id="setting-credential-mode"></select>
+            </label>
+            <label>
+              <span data-i18n="cookiesFile">cookies.txt 文件</span>
+              <input id="setting-cookies-file">
+            </label>
+          </div>
+
+          <div class="credential-help-panel">
+            <div>
+              <h3 data-i18n="credentialGuideTitle">登录态和 cookies.txt 指引</h3>
+              <p data-i18n="credentialGuideBody">优先使用“不使用登录态”；Chrome 可能因 DPAPI/App-Bound 加密失败；更稳的备用方案是在 Firefox 登录 B 站后选择 Firefox 登录状态，或手动选择 cookies.txt。cookies.txt 等同账号凭据，只保存在本机。</p>
+            </div>
+            <div class="credential-export-actions">
+              <button id="open-chrome-helper" class="secondary" data-i18n="openChromeHelper">打开 Chrome 助手文件夹</button>
+              <button id="export-firefox-cookies" class="secondary" data-browser="firefox" data-i18n="exportFirefoxCookies">从 Firefox 导出 cookies.txt</button>
+            </div>
+          </div>
+
+          <div class="check-grid">
+            <label class="check"><input id="setting-open-browser" type="checkbox"><span data-i18n="openBrowserOnStart">启动时自动打开网页</span></label>
+            <label class="check"><input id="setting-auto-open-done" type="checkbox"><span data-i18n="autoOpenDone">下载完成后打开下载目录</span></label>
+          </div>
+
+          <div class="path-box">
+            <div><b data-i18n="appData">用户数据</b><span id="path-app-home"></span></div>
+            <div><b data-i18n="settingsFile">设置文件</b><span id="path-settings-file"></span></div>
+            <div><b data-i18n="resourceRoot">程序资源</b><span id="path-resource-root"></span></div>
+            <div><b data-i18n="chromeHelper">Chrome 助手</b><span id="path-chrome-extension"></span></div>
+          </div>
+        </section>
+      </section>
+
+      <section id="view-help" class="view">
+        <section class="panel">
+          <div class="section-head">
+            <div>
+              <p class="eyebrow" data-i18n="manuals">Manuals</p>
+              <h2 data-i18n="helpTitle">帮助与交接文档</h2>
+            </div>
+            <div class="doc-actions">
+              <button class="secondary doc-button active" data-doc="USER_GUIDE.md" data-i18n="userGuide">用户帮助</button>
+              <button class="secondary doc-button" data-doc="TECHNICAL_HANDOFF.md" data-i18n="techHandoff">技术交接</button>
+            </div>
+          </div>
+          <article id="doc-viewer" class="doc-viewer"></article>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

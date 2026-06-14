@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Bili Download Studio Login Helper",
+  "version": "1.0.0",
+  "description": "Send current Bilibili page media info or Bilibili cookies to local Bili Download Studio.",
+  "permissions": ["activeTab", "cookies", "scripting", "storage"],
+  "host_permissions": [
+    "https://*.bilibili.com/*",
+    "https://bilibili.com/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "action": {
+    "default_title": "Bili Download Studio",
+    "default_popup": "popup.html"
+  }
+}
