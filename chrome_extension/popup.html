@@ -8,12 +8,8 @@
 <body>
   <main>
     <h1>Bili Download Studio</h1>
-    <p>推荐：在已登录的 B 站视频页直接读取当前页面的高清播放清单，并发送到本机应用下载。</p>
-    <label>
-      本地 WebUI 端口
-      <input id="port" type="number" min="1024" max="65535" value="8765">
-    </label>
-    <button id="read-page">读取当前页清晰度</button>
+    <strong id="title">待读取视频</strong>
+    <button id="read-page">重新读取当前页清晰度</button>
     <label>
       下载内容
       <select id="mode">
@@ -27,11 +23,13 @@
       <select id="quality"></select>
     </label>
     <button id="download-page">下载当前页到本机应用</button>
-    <hr>
-    <p>备用：如果你希望回到 app 里粘贴链接、手选清晰度，也可以只发送 B 站 Cookie。</p>
-    <button id="send">发送 B 站 Cookie 到本机应用</button>
-    <p id="status"></p>
-    <small>当前页播放清单只发送到 127.0.0.1；cookies.txt 等同账号凭据，只会保存到你的本机应用数据目录。</small>
+    <p id="status" role="status"></p>
+    <details>
+      <summary>本机连接与备用登录</summary>
+      <label>WebUI 端口<input id="port" type="number" required min="1024" max="65535" value="8765"></label>
+      <small>当前页下载无需导出 Cookie。仅在粘贴链接解析需要登录时使用下方按钮，凭据会保存在本机。</small>
+      <button id="send">发送 B 站 Cookie 到本机应用</button>
+    </details>
   </main>
   <script src="popup.js"></script>
 </body>

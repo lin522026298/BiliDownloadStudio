@@ -18,7 +18,7 @@ const cookieQueries = [
 
 function setStatus(message, isError = false) {
   statusNode.textContent = message;
-  statusNode.style.color = isError ? "#b42318" : "#0f6b4f";
+  statusNode.classList.toggle("error", isError);
 }
 
 function localPort() {
@@ -51,31 +51,72 @@ async function activeBilibiliTab() {
   return tab;
 }
 
-function extractBiliPagePlan() {
-  function parseAssignedJson(scriptText, marker) {
-    const start = scriptText.indexOf(marker);
-    if (start < 0) return null;
-    const jsonStart = scriptText.indexOf("{", start);
-    if (jsonStart < 0) return null;
-    let depth = 0;
-    let inString = false;
-    let escape = false;
-    for (let i = jsonStart; i < scriptText.length; i += 1) {
-      const ch = scriptText[i];
-      if (inString) {
-        if (escape) escape = false;
-        else if (ch === "\\") escape = true;
-        else if (ch === "\"") inString = false;
-        continue;
-      }
-      if (ch === "\"") inString = true;
-      else if (ch === "{") depth += 1;
-      else if (ch === "}") {
-        depth -= 1;
-        if (depth === 0) return JSON.parse(scriptText.slice(jsonStart, i + 1));
-      }
+// Runs in the page world so the request uses the site's current session.
+async function inspectPage(expected) {
+  const url = new URL(location.href);
+  const match = url.pathname.match(/^\/video\/(BV[a-zA-Z0-9]{10}|av\d+)\/?$/);
+  const parts = url.searchParams.getAll("p");
+  const p = Number(parts[0] ?? 1);
+  const changed = "视频或分 P 已切换，等待播放器稳定后重新读取。";
+  if (!match || !Number.isSafeInteger(p) || p < 1 || parts.length > 1) return {error: changed};
+  const id = match[1];
+  const clean = value => String(value || "").replace(/\s+/g, " ").trim();
+  function verify(info) {
+    const player = window.player?.getVideoInfo?.() || {};
+    const title = clean(document.querySelector("h1.video-title, h1")?.textContent);
+    const playing = document.querySelector(".bpx-state-multi-active-item[data-cid]")?.dataset.cid;
+    const active = document.querySelector("#multi_page .cur-list li.on a, #multi_page li.on a");
+    const activeP = active?.href && new URL(active.href, url).searchParams.get("p");
+    if (location.href !== url.href || (title && title !== clean(info.title)) ||
+        (player.bvid && player.bvid !== info.bvid) ||
+        (player.aid && Number(player.aid) !== info.aid) ||
+        (player.cid && Number(player.cid) !== info.cid) ||
+        (activeP && Number(activeP) !== p) ||
+        (playing && Number(playing) !== info.cid) ||
+        (!playing && !player.cid && (!title || (info.multi && Number(activeP) !== p)))) {
+      throw Error(changed);
     }
-    return null;
+  }
+  async function query(path, params) {
+    const res = await fetch("https://api.bilibili.com/x/" + path + "?" + new URLSearchParams(params),
+      {credentials: "include", cache: "no-store", signal: AbortSignal.timeout(10000)});
+    const json = await res.json();
+    if (!res.ok || json.code !== 0 || !json.data) throw Error(json.message || "视频信息请求失败");
+    return json.data;
+  }
+  try {
+    if (expected) {
+      if (p !== expected.p || url.href !== expected.href) throw Error(changed);
+      verify(expected);
+      return {ok:true};
+    }
+    const view = await query("web-interface/view", id.startsWith("BV") ? {bvid:id} : {aid:id.slice(2)});
+    const page = view.pages?.find(item => item.page === p);
+    if (!page?.cid || !view.title || !view.bvid || !view.aid ||
+        (id !== view.bvid && id !== "av" + view.aid)) throw Error(changed);
+    const info = {title:view.title, bvid:view.bvid, aid:view.aid, cid:page.cid,
+      multi:view.pages.length > 1, p, part:page.part, href:url.href};
+    verify(info);
+    const data = await query("player/playurl", {bvid:info.bvid, cid:info.cid, qn:127, fnval:4048, fourk:1, fnver:0});
+    verify(info);
+    if (data.cid && Number(data.cid) !== info.cid) throw Error(changed);
+    return {info, dash:data.dash, uploader:view.owner?.name || "", pubdate:view.pubdate};
+  } catch (error) {
+    return {error:error.message};
+  }
+}
+
+function buildPlan({info, dash, uploader, pubdate}) {
+  // Validate every candidate including mirrors, which the downloader retries independently.
+  function urls(item) {
+    const candidates = [item.baseUrl || item.base_url, ...(item.backupUrl || item.backup_url || [])];
+    const valid = candidates.filter(value => {
+      try {
+        const url = new URL(value);
+        return url.protocol === "https:" && url.pathname.split("/").pop().match(/^(\d+)(?:_nb\d+)?-/)?.[1] === String(info.cid);
+      } catch { return false; }
+    });
+    return {baseUrl:valid[0], backupUrl:valid.slice(1)};
   }
 
   function fpsValue(video) {
@@ -97,33 +138,7 @@ function extractBiliPagePlan() {
     return `${video.width || "?"}x${video.height || "?"}${fpsText ? ` / ${fpsText}fps` : ""} / ${codec} / id ${video.id}`;
   }
 
-  function cleanText(value) {
-    return String(value || "").replace(/\s+/g, " ").trim();
-  }
-
-  function firstText(...values) {
-    for (const value of values) {
-      const text = cleanText(value);
-      if (text) return text;
-    }
-    return "";
-  }
-
-  function textFromSelector(selector) {
-    const node = document.querySelector(selector);
-    return node ? cleanText(node.textContent) : "";
-  }
-
-  const scripts = Array.from(document.scripts).map((script) => script.textContent || "");
-  const playinfo = scripts.map((text) => parseAssignedJson(text, "window.__playinfo__=")).find(Boolean);
-  const initial = scripts.map((text) => parseAssignedJson(text, "window.__INITIAL_STATE__=")).find(Boolean);
-  const data = playinfo && playinfo.data;
-  const dash = data && data.dash;
-  if (!dash || !Array.isArray(dash.video) || !Array.isArray(dash.audio)) {
-    throw new Error("当前页面没有找到 DASH 播放清单。请刷新视频页并确认能正常播放。");
-  }
-
-  const videos = dash.video
+  const videos = (dash?.video || [])
     .map((video, index) => ({
       index,
       id: video.id,
@@ -132,20 +147,18 @@ function extractBiliPagePlan() {
       frameRate: video.frameRate || video.frame_rate || "",
       codecs: video.codecs || "",
       bandwidth: video.bandwidth || 0,
-      baseUrl: video.baseUrl || video.base_url || "",
-      backupUrl: video.backupUrl || video.backup_url || [],
+      ...urls(video),
       mimeType: video.mimeType || video.mime_type || "",
     }))
     .filter((video) => video.baseUrl);
 
-  const audios = dash.audio
+  const audios = (dash?.audio || [])
     .map((audio, index) => ({
       index,
       id: audio.id,
       codecs: audio.codecs || "",
       bandwidth: audio.bandwidth || 0,
-      baseUrl: audio.baseUrl || audio.base_url || "",
-      backupUrl: audio.backupUrl || audio.backup_url || [],
+      ...urls(audio),
       mimeType: audio.mimeType || audio.mime_type || "",
     }))
     .filter((audio) => audio.baseUrl)
@@ -158,38 +171,12 @@ function extractBiliPagePlan() {
     || (b.bandwidth || 0) - (a.bandwidth || 0)
   ));
 
-  const videoData = (initial && initial.videoData) || {};
-  const uploader = firstText(
-    videoData.owner && videoData.owner.name,
-    videoData.owner && videoData.owner.uname,
-    videoData.author,
-    initial && initial.upData && initial.upData.name,
-    initial && initial.upData && initial.upData.uname,
-    Array.isArray(videoData.staff) && videoData.staff[0] && videoData.staff[0].name,
-    document.querySelector('meta[name="author"]')?.getAttribute("content"),
-    textFromSelector(".up-name"),
-    textFromSelector(".up-info-name"),
-    textFromSelector(".username"),
-    textFromSelector("a[href*='space.bilibili.com']")
-  );
-  const title = firstText(
-    videoData.title,
-    document.querySelector('meta[property="og:title"]')?.getAttribute("content"),
-    document.querySelector('meta[name="title"]')?.getAttribute("content"),
-    document.title
-  ).replace(/_哔哩哔哩_bilibili$/, "");
+  const title = info.title + (info.multi ? " · P" + info.p + " " + info.part : "");
   return {
-    source: "chrome-page-playinfo",
-    metadata: {
-      title,
-      id: videoData.bvid || location.pathname.match(/BV[0-9A-Za-z]+/)?.[0] || "",
-      uploader,
-      upload_date: videoData.pubdate ? new Date(videoData.pubdate * 1000).toISOString().slice(0, 10).replaceAll("-", "") : "",
-      ext: "mp4",
-    },
-    referer: location.href,
-    acceptDescription: data.accept_description || [],
-    acceptQuality: data.accept_quality || [],
+    info, source:"chrome-current-page",
+    metadata:{title, uploader, id:info.bvid, cid:info.cid, playlist_index:info.p,
+      upload_date:pubdate ? new Date(pubdate * 1000).toISOString().slice(0,10).replaceAll("-", "") : ""},
+    referer:info.href,
     audio: audios[0],
     formats: videos.map((video) => ({ label: formatLabel(video), video })),
   };
@@ -207,61 +194,100 @@ function renderPageFormats(plan) {
   updateModeControls();
 }
 
+let busy = false;
+const heading = document.getElementById("title");
+
 function updateModeControls() {
-  const audioOnly = modeSelect.value === "audio";
-  qualitySelect.disabled = audioOnly;
+  const mode = modeSelect.value;
+  readPageButton.disabled = busy;
+  modeSelect.disabled = busy;
+  qualitySelect.disabled = busy || mode === "audio" || !currentPagePlan;
+  downloadPageButton.disabled = busy || !currentPagePlan ||
+    (mode !== "video" && !currentPagePlan.audio) ||
+    (mode !== "audio" && !currentPagePlan.formats.length);
+}
+
+async function snapshot(tab, expected = null) {
+  const [frame] = await chrome.scripting.executeScript({
+    target:{tabId:tab.id}, world:"MAIN", func:inspectPage, args:[expected],
+  });
+  const now = await activeBilibiliTab();
+  if (!frame?.result || now.id !== tab.id || now.url !== tab.url || now.status === "loading" ||
+      (expected || frame.result.info)?.href !== tab.url || (expected && !frame.result.ok)) {
+    throw Error(frame?.result?.error || "页面已变化，请重新读取。");
+  }
+  return frame.result;
+}
+
+async function freshPlan() {
+  const tab = await activeBilibiliTab();
+  const plan = buildPlan(await snapshot(tab));
+  if (!plan.formats.length && !plan.audio) throw Error("无法确认音视频轨所属分 P，请刷新页面后重试。");
+  return {...plan, tab};
+}
+
+function resetPlan() {
+  currentPagePlan = null;
+  qualitySelect.innerHTML = "";
+  heading.textContent = "待读取视频";
 }
 
 async function readCurrentPage() {
-  readPageButton.disabled = true;
-  downloadPageButton.disabled = true;
-  setStatus("正在读取当前 B 站视频页的播放清单...");
+  if (busy) return;
+  busy = true;
+  resetPlan();
+  updateModeControls();
+  setStatus("正在核对标题与分 P…");
   try {
-    const tab = await activeBilibiliTab();
-    await chrome.storage.local.set({ port: localPort() });
-    const [result] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: extractBiliPagePlan,
-    });
-    currentPagePlan = result.result;
-    if (!currentPagePlan || !currentPagePlan.formats.length || !currentPagePlan.audio) {
-      throw new Error("没有读取到可下载的视频/音频轨。请确认视频已经开始播放。");
-    }
+    currentPagePlan = await freshPlan();
+    const {metadata, formats, audio} = currentPagePlan;
+    heading.textContent = metadata.title + " · " + metadata.id;
     renderPageFormats(currentPagePlan);
-    downloadPageButton.disabled = false;
-    setStatus(`已读取 ${currentPagePlan.formats.length} 个清晰度，默认选择最高可用。`);
+    setStatus(formats.length && audio ? "已核对当前视频" : "部分轨道无法确认，仅开放已验证的模式。");
   } catch (error) {
-    currentPagePlan = null;
-    qualitySelect.innerHTML = "";
-    setStatus(error.message || String(error), true);
+    resetPlan();
+    setStatus(error.message, true);
   } finally {
-    readPageButton.disabled = false;
+    busy = false;
+    updateModeControls();
   }
 }
 
+function trackKey(track) {
+  return track && JSON.stringify([track.id, track.codecs, track.width, track.height, track.frameRate]);
+}
+
 async function downloadCurrentPage() {
-  if (!currentPagePlan) {
-    await readCurrentPage();
-  }
-  if (!currentPagePlan) return;
-  downloadPageButton.disabled = true;
+  if (busy || !currentPagePlan || !portInput.reportValidity()) return;
+  busy = true;
+  updateModeControls();
   try {
-    const index = Number(qualitySelect.value || 0);
-    const selectedFormat = currentPagePlan.formats[index] || currentPagePlan.formats[0];
-    const mode = modeSelect.value || "full";
-    setStatus("正在把当前页下载任务发送到本机应用...");
+    const mode = modeSelect.value;
+    const old = currentPagePlan;
+    const target = old.formats[Number(qualitySelect.value)];
+    setStatus("正在重新核对当前视频和音视频轨…");
+    await chrome.storage.local.set({port:localPort()});
+    const plan = await freshPlan();
+    const selectedFormat = plan.formats.find(f => trackKey(f.video) === trackKey(target?.video));
+    if (!old || old.tab.id !== plan.tab.id || JSON.stringify(old.info) !== JSON.stringify(plan.info) ||
+        (mode !== "audio" && !selectedFormat) ||
+        (mode !== "video" && (!plan.audio || trackKey(old.audio) !== trackKey(plan.audio)))) {
+      throw Error("视频、分 P 或清晰度已变化。请重新读取并确认标题。");
+    }
+    await snapshot(plan.tab, plan.info);
+    if (old !== currentPagePlan) throw Error("页面已切换，请重新读取。");
     const response = await fetch(`http://127.0.0.1:${localPort()}/api/page-download`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        source: currentPagePlan.source,
+        source: plan.source,
         mode,
-        metadata: currentPagePlan.metadata,
-        referer: currentPagePlan.referer,
+        metadata: plan.metadata,
+        referer: plan.referer,
         qualityLabel: mode === "audio" ? "audio only" : selectedFormat.label,
         selected: {
           video: mode === "audio" ? undefined : selectedFormat.video,
-          audio: mode === "video" ? undefined : currentPagePlan.audio,
+          audio: mode === "video" ? undefined : plan.audio,
         },
       }),
     });
@@ -271,9 +297,11 @@ async function downloadCurrentPage() {
     }
     setStatus(`成功：任务 ${data.taskId} 已创建。可回到 app 的 WebUI 任务页查看进度。`);
   } catch (error) {
-    setStatus(error.message || String(error), true);
+    resetPlan();
+    setStatus(error.message === "Failed to fetch" ? "请检查网络、本机 WebUI 和端口，再重新读取。" : error.message, true);
   } finally {
-    downloadPageButton.disabled = false;
+    busy = false;
+    updateModeControls();
   }
 }
 
@@ -306,6 +334,7 @@ async function sendCookies() {
 
 chrome.storage.local.get({ port: 8765 }, ({ port }) => {
   portInput.value = port;
+  readCurrentPage();
 });
 
 downloadPageButton.disabled = true;
@@ -313,3 +342,10 @@ readPageButton.addEventListener("click", readCurrentPage);
 downloadPageButton.addEventListener("click", downloadCurrentPage);
 modeSelect.addEventListener("change", updateModeControls);
 sendButton.addEventListener("click", sendCookies);
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (currentPagePlan?.tab.id === id && ((change.url && change.url !== currentPagePlan.tab.url) || change.status === "loading")) {
+    resetPlan();
+    updateModeControls();
+    setStatus("页面已变化，请重新读取。", true);
+  }
+});

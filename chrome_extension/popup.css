@@ -6,8 +6,11 @@ body {
   margin: 0;
   width: 360px;
   font-family: "Segoe UI", "Microsoft YaHei", Arial, sans-serif;
-  color: #172033;
-  background: #f6f8fb;
+  color-scheme: light dark;
+  color: light-dark(#182230,#edf2f7);
+  background: light-dark(#eef3f8,#111820);
+  --accent: light-dark(#0969da,#58a6ff);
+  --line: light-dark(#d5dde8,#344250);
 }
 
 main {
@@ -33,7 +36,7 @@ label {
 input,
 select {
   width: 100%;
-  border: 1px solid #c9d3e1;
+  border: 1px solid var(--line);
   border-radius: 7px;
   padding: 9px 10px;
   font: inherit;
@@ -44,8 +47,8 @@ button {
   border: 0;
   border-radius: 7px;
   padding: 10px 12px;
-  background: #0969da;
-  color: #fff;
+  background: var(--accent);
+  color: light-dark(white,#07111c);
   font-weight: 800;
   cursor: pointer;
 }
@@ -55,18 +58,11 @@ button:disabled {
   cursor: wait;
 }
 
-hr {
-  border: 0;
-  border-top: 1px solid #d9e2ef;
-  margin: 16px 0;
-}
-
-#status {
-  min-height: 22px;
-  color: #0f6b4f;
-  font-weight: 700;
-}
-
-small {
-  color: #667085;
-}
+#title { display:block; overflow-wrap:anywhere; line-height:1.5 }
+#read-page, #send { background:transparent; color:var(--accent); padding:7px 0; text-align:left }
+#mode { padding:5px; font-size:13px }
+#status { color:light-dark(#146848,#69dbae); font-size:13px }
+#status.error { color:light-dark(#ad281a,#ff998f) }
+details { border-top:1px solid var(--line); padding-top:10px }
+summary { cursor:pointer }
+small, summary { color:light-dark(#475467,#bbc7d5) }
