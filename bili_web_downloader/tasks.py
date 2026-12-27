@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+from pathlib import Path
 import threading
 import time
 import uuid
@@ -35,6 +37,36 @@ class TaskManager:
         self._lock = threading.Lock()
         self._states: dict[str, TaskState] = {}
         self._pool = ThreadPoolExecutor(max_workers=2)
+
+    _history: Path | None = None
+
+    def use_history(self, path: Path) -> None:
+        with self._lock:
+            if self._history == path:
+                return
+            try:
+                rows = json.loads(path.read_text(encoding="utf-8-sig")) if path.exists() else []
+                for row in rows:
+                    task = TaskState(**row)
+                    if task.status in ("done", "error"):
+                        self._states.setdefault(task.id, task)
+            except (OSError, TypeError, ValueError):
+                return
+            self._history = path
+
+    def _save_history(self) -> None:
+        with self._lock:
+            if not self._history:
+                return
+            finished = sorted((t for t in self._states.values() if t.status in ("done", "error")),
+                              key=lambda t: t.created_at, reverse=True)
+            rows = [dict(asdict(t), logs=[], error="") for t in finished[:50]]
+            temp = self._history.with_suffix(".tmp")
+            try:
+                temp.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+                temp.replace(self._history)
+            except OSError:
+                pass
 
     def start(self, worker: Callable[[str], None]) -> TaskState:
         task_id = uuid.uuid4().hex[:12]
@@ -108,3 +140,5 @@ class TaskManager:
             self.append_log(task_id, f"ERROR: {exc}")
         else:
             self.update(task_id, status="done", progress=100.0)
+        finally:
+            self._save_history()

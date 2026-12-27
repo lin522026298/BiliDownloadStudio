@@ -842,4 +842,5 @@ $("url").addEventListener("keydown", (event) => {
   if (event.key === "Enter") parseVideo();
 });
 
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", applyTheme);
 loadApp();

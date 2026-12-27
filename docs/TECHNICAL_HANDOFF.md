@@ -37,12 +37,12 @@ Chrome 主力用户不要走 `yt-dlp cookiesfrombrowser=chrome` 的普通 UI 路
 推荐路径是 Chrome 助手当前页下载：
 1. 本地 App 运行。
 2. 用户在 Chrome 已登录 B 站视频页点击扩展。
-3. 扩展读取 `window.__playinfo__` 和 `window.__INITIAL_STATE__`。
+3. 扩展从当前 URL 解析 BV/av 和 p，通过 view 查询 CID，再按 CID 请求 playurl。
 4. 用户选择 `完整视频`、`仅音频` 或 `仅视频`，再选择清晰度。
 5. 扩展 POST 到 `/api/page-download`。
 6. 本地服务下载、合并、命名、清理临时文件。
 
-普通链接解析仍由桌面 App/WebUI 调 `/api/info` 和 `/api/download`，可用 `none`、`firefox`、`cookiesFile`。`chrome`、`edge` 仍在后端保留为兼容能力，但普通 UI 不再展示。
+普通链接解析仍由WebUI 调 `/api/info` 和 `/api/download`，可用 `none`、`firefox`、`cookiesFile`。`chrome`、`edge` 仍在后端保留为兼容能力，但普通 UI 不再展示。
 
 ## API
 - `GET /api/health`：版本、设置、路径和语言列表。
@@ -60,8 +60,7 @@ Chrome 主力用户不要走 `yt-dlp cookiesfrombrowser=chrome` 的普通 UI 路
 
 ## Chrome 当前页下载链路
 扩展核心函数在 `chrome_extension/popup.js`：
-- `extractBiliPagePlan()`：注入到当前 tab，读取播放清单和元数据。
-- UP 主读取顺序包含 `videoData.owner.name`、`videoData.owner.uname`、`videoData.author`、`initial.upData.name`、`staff[0].name`、作者 meta 和 UP 主链接文本。
+- inspectPage 在 MAIN world 核对 URL、标题、播放器和选中分 P。buildPlan 过滤 CID 不符的轨道及备用地址，提交时重取并按编码和画质匹配，再次确认页面。
 - `renderPageFormats()`：把视频轨按清晰度/帧率/码率渲染到 popup。
 - `downloadCurrentPage()`：根据 `mode=full|audio|video` 发送对应音视频轨。
 

@@ -15,7 +15,7 @@ import yt_dlp.version
 
 from . import __version__
 from .core import build_template_from_tokens, extract_entries, first_entry_with_formats, friendly_download_error, list_video_formats
-from .server import create_server, newest_media_file, prepare_runtime
+from .server import TASKS, create_server, newest_media_file, prepare_runtime
 from .service import YtDlpService
 from .settings import (
     SUPPORTED_LANGUAGES,
@@ -26,7 +26,7 @@ from .settings import (
     resolve_download_root,
     save_settings,
 )
-from .tasks import TaskManager
+
 
 
 TEXT = {
@@ -368,13 +368,25 @@ class ToggleRow(ttk.Frame):
         self.button.configure(text="✓" if self.variable.get() else "")
 
 
+def system_theme() -> str:
+    if os.name == "nt":
+        import winreg
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as key:
+                return "light" if winreg.QueryValueEx(key, "AppsUseLightTheme")[0] else "dark"
+        except OSError:
+            pass
+    return "light"
+
+
 class DesktopApp:
     def __init__(self, root: tk.Tk):
         prepare_runtime()
         self.root = root
         self.settings = load_settings()
         self.service = YtDlpService()
-        self.tasks = TaskManager()
+        self.tasks = TASKS
+        self._opened_task = ""
         self.webui = WebUiRuntime()
         self.queue: queue.Queue[tuple[str, Any]] = queue.Queue()
         self.info: dict[str, Any] | None = None
@@ -392,7 +404,10 @@ class DesktopApp:
 
         self.root.title("Bili Download Studio")
         self.configure_dpi_scaling()
-        self.root.geometry("1180x760")
+        scale = max(1, self.root.winfo_fpixels("1i") / 96)
+        width = min(int(1130 * scale), self.root.winfo_screenwidth() - 60)
+        height = min(int(740 * scale), self.root.winfo_screenheight() - 100)
+        self.root.geometry(f"{width}x{height}")
         self.root.minsize(980, 660)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
         self.build_ui()
@@ -510,7 +525,7 @@ class DesktopApp:
         split.grid(row=2, column=0, sticky="nsew")
         quality_box = ttk.LabelFrame(split, padding=12)
         self.labels["qualityFrame"] = (quality_box, "quality")
-        self.quality_list = tk.Listbox(quality_box, height=12, exportselection=False)
+        self.quality_list = tk.Listbox(quality_box, width=39, height=12, exportselection=False)
         self.quality_list.pack(fill="both", expand=True)
         task_box = ttk.LabelFrame(split, padding=12)
         self.labels["activeFrame"] = (task_box, "tasks")
@@ -518,7 +533,7 @@ class DesktopApp:
         self.progress.pack(fill="x", pady=(0, 10))
         self.task_status = ttk.Label(task_box)
         self.task_status.pack(anchor="w")
-        self.log_text = tk.Text(task_box, height=16, wrap="word")
+        self.log_text = tk.Text(task_box, width=32, height=16, wrap="word")
         self.log_text.pack(fill="both", expand=True, pady=(8, 0))
         split.add(quality_box, weight=1)
         split.add(task_box, weight=2)
@@ -638,13 +653,13 @@ class DesktopApp:
         credential_actions = ttk.Frame(general)
         credential_actions.grid(row=7, column=1, columnspan=2, sticky="ew", padx=(10, 0), pady=(10, 0))
         self.credential_help_button = ttk.Button(credential_actions, command=self.show_cookie_guide)
-        self.credential_help_button.pack(side="left")
+        self.credential_help_button.grid(row=1, column=0, sticky="ew", padx=3, pady=3)
         self.export_firefox_cookies_button = ttk.Button(credential_actions, command=lambda: self.export_browser_cookies("firefox"))
-        self.export_firefox_cookies_button.pack(side="left", padx=(8, 0))
+        self.export_firefox_cookies_button.grid(row=1, column=1, sticky="ew", padx=3, pady=3)
         self.chrome_helper_guide_button = ttk.Button(credential_actions, command=self.show_chrome_helper_guide)
-        self.chrome_helper_guide_button.pack(side="left", padx=(8, 0))
+        self.chrome_helper_guide_button.grid(row=0, column=0, sticky="ew", padx=3, pady=3)
         self.open_chrome_helper_button = ttk.Button(credential_actions, command=self.open_chrome_helper_folder, style="Accent.TButton")
-        self.open_chrome_helper_button.pack(side="left", padx=(8, 0))
+        self.open_chrome_helper_button.grid(row=0, column=1, sticky="ew", padx=3, pady=3)
         self.vars["autoOpenDone"] = tk.BooleanVar()
         self.auto_open_done_toggle = ToggleRow(general, variable=self.vars["autoOpenDone"])
         self.auto_open_done_toggle.grid(row=8, column=1, sticky="w", padx=(10, 0), pady=(10, 0))
@@ -708,7 +723,8 @@ class DesktopApp:
         theme = self.vars.get("theme").get() if "theme" in self.vars else ""
         theme = theme or self.settings.get("theme", "light")
         if theme == "system":
-            theme = "light"
+            theme = system_theme()
+        self._theme = theme
         colors = {
             "light": {
                 "bg": "#eef3f8",
@@ -765,9 +781,12 @@ class DesktopApp:
         self.style.configure("TEntry", fieldbackground=colors["surface"], foreground=colors["text"], insertcolor=colors["text"], bordercolor=colors["line"])
         self.style.configure("TCombobox", fieldbackground=colors["surface"], foreground=colors["text"], arrowcolor=colors["text"], bordercolor=colors["line"])
         self.style.configure("TSpinbox", fieldbackground=colors["surface"], foreground=colors["text"], arrowcolor=colors["text"], bordercolor=colors["line"])
-        self.style.configure("TLabelFrame", background=colors["surface"], foreground=colors["text"], bordercolor=colors["line"])
-        self.style.configure("TLabelFrame.Label", background=colors["surface"], foreground=colors["accent"], font=("Segoe UI", 10, "bold"))
-        self.style.configure("Treeview", background=colors["surface"], fieldbackground=colors["surface"], foreground=colors["text"], bordercolor=colors["line"])
+        self.style.configure("TLabelframe", background=colors["surface"], foreground=colors["text"], bordercolor=colors["line"])
+        self.style.configure("TLabelframe.Label", background=colors["surface"], foreground=colors["accent"], font=("Segoe UI", 10, "bold"))
+        self.style.map("TCombobox", fieldbackground=[("readonly", colors["surface_soft"])],
+                       foreground=[("readonly", colors["text"])])
+        self.style.configure("Horizontal.TProgressbar", background=colors["accent"])
+        self.style.configure("Treeview", rowheight=int(self.root.winfo_fpixels("0.32i")), background=colors["surface"], fieldbackground=colors["surface"], foreground=colors["text"], bordercolor=colors["line"])
         self.style.configure("Treeview.Heading", background=colors["surface_soft"], foreground=colors["text"], font=("Segoe UI", 10, "bold"))
         if getattr(self, "settings_canvas", None):
             self.settings_canvas.configure(bg=colors["bg"])
@@ -1103,6 +1122,8 @@ class DesktopApp:
         self.root.after(200, self.process_queue)
 
     def refresh_task_views(self, *, reschedule: bool = False) -> None:
+        if self.vars["theme"].get() == "system" and self._theme != system_theme():
+            self.apply_theme()
         tasks = self.tasks.list()
         self.task_tree.delete(*self.task_tree.get_children())
         for task in tasks:
@@ -1117,7 +1138,8 @@ class DesktopApp:
                 self.task_status.configure(text=status_text)
                 self.log_text.delete("1.0", tk.END)
                 self.log_text.insert("1.0", "\n".join(state["logs"][-60:]))
-                if state["status"] == "done" and self.settings.get("autoOpenDownloadsWhenDone"):
+                if state["status"] == "done" and self.settings.get("autoOpenDownloadsWhenDone") and self._opened_task != self.selected_task_id:
+                    self._opened_task = self.selected_task_id
                     self.open_downloads()
         if reschedule:
             self.root.after(1000, lambda: self.refresh_task_views(reschedule=True))
@@ -1211,7 +1233,10 @@ class DesktopApp:
             webbrowser.open(self.webui.url)
 
     def update_webui_status(self) -> None:
-        if self.webui.is_running():
+        running = self.webui.is_running()
+        self.stop_webui_button.configure(state="normal" if running else "disabled")
+        self.start_webui_button.configure(state="disabled" if running else "normal")
+        if running:
             self.webui_status.configure(text=f"{self.text('webUiRunning')}: {self.webui.url}")
         else:
             self.webui_status.configure(text=self.text("webUiStopped"))

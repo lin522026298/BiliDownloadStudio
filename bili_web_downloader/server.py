@@ -6,6 +6,7 @@ import mimetypes
 import os
 import threading
 import time
+import sys
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -195,6 +196,9 @@ class Handler(BaseHTTPRequestHandler):
     def _handle_page_download(self) -> None:
         payload = self._read_json()
         settings = load_settings()
+        if payload.get("source") == "chrome-page-playinfo":
+            self._json({"error": "请重新加载新版 Chrome 扩展，重新读取当前视频。"}, status=400)
+            return
         selected = payload.get("selected") or {}
         mode = str(payload.get("mode") or "full")
         if mode not in {"full", "audio", "video"}:
@@ -363,6 +367,8 @@ def prepare_runtime() -> None:
     add_bundled_bin_to_path()
     paths = app_paths()
     paths.app_home.mkdir(parents=True, exist_ok=True)
+    if getattr(sys, "frozen", False):
+        TASKS.use_history(paths.app_home / "recent-tasks.json")
     resolve_download_root(load_settings()).mkdir(parents=True, exist_ok=True)
 
 
